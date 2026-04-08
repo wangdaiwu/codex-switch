@@ -1,0 +1,318 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { runCli } from "../src/cli.js";
+
+function createHarness() {
+  const root = mkdtempSync(path.join(tmpdir(), "codex-switch-"));
+  const home = path.join(root, "home");
+  const codexHome = path.join(home, ".codex");
+  const switchHome = path.join(home, ".codex-switch");
+  mkdirSync(codexHome, { recursive: true });
+
+  const env = {
+    HOME: home,
+    CODEX_HOME: codexHome,
+    CODEX_SWITCH_HOME: switchHome,
+  };
+
+  const stdout = createCapture();
+  const stderr = createCapture();
+
+  return {
+    root,
+    env,
+    stdout,
+    stderr,
+    authPath: path.join(codexHome, "auth.json"),
+    switchHome,
+    cleanup() {
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+function createCapture() {
+  let chunks = "";
+  return {
+    write(value) {
+      chunks += String(value);
+    },
+    read() {
+      return chunks;
+    },
+    reset() {
+      chunks = "";
+    },
+  };
+}
+
+function base64UrlJson(value) {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+function createJwt(payload) {
+  return `header.${base64UrlJson(payload)}.sig`;
+}
+
+function createAuth({ accountId, email, planType, workspaceId }) {
+  return {
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: createJwt({
+        email,
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: accountId,
+          chatgpt_plan_type: planType,
+          organizations: workspaceId
+            ? [{ id: workspaceId, is_default: true, title: "Default" }]
+            : [],
+        },
+      }),
+      access_token: createJwt({
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: accountId,
+          chatgpt_plan_type: planType,
+          workspace_id: workspaceId,
+        },
+        "https://api.openai.com/profile": {
+          email,
+        },
+      }),
+      refresh_token: `refresh-${accountId}`,
+      account_id: accountId,
+    },
+    last_refresh: "2026-04-04T00:00:00.000Z",
+  };
+}
+
+function writeAuth(authPath, auth) {
+  writeFileSync(authPath, `${JSON.stringify(auth, null, 2)}\n`, "utf8");
+}
+
+test("add saves current auth as a profile and current resolves it", async () => {
+  const h = createHarness();
+  try {
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-team",
+        email: "team@example.com",
+        planType: "team",
+        workspaceId: "org-team",
+      }),
+    );
+
+    assert.equal(await runCli(["add", "team"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /Saved profile 'team'/);
+
+    h.stdout.reset();
+    assert.equal(await runCli(["current"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /matchedProfile: team/);
+
+    const metaPath = path.join(h.switchHome, "profiles", "team", "meta.json");
+    const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+    assert.equal(meta.planType, "team");
+    assert.equal(meta.email, "team@example.com");
+    assert.equal(meta.workspaceId, "org-team");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("list marks the profile matching the current auth", async () => {
+  const h = createHarness();
+  try {
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-plus",
+        email: "plus@example.com",
+        planType: "plus",
+        workspaceId: "org-plus",
+      }),
+    );
+
+    await runCli(["add", "plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-business",
+        email: "biz@example.com",
+        planType: "business",
+        workspaceId: "org-biz",
+      }),
+    );
+
+    await runCli(["add", "business"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-plus",
+        email: "plus@example.com",
+        planType: "plus",
+        workspaceId: "org-plus",
+      }),
+    );
+
+    assert.equal(await runCli(["list"], h.env, h.stdout, h.stderr), 0);
+    const output = h.stdout.read();
+    assert.match(output, /\* plus .*current/);
+    assert.match(output, /  business /);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("list shows a short account id so similar profiles are distinguishable", async () => {
+  const h = createHarness();
+  try {
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-alpha-1234",
+        email: "same@example.com",
+        planType: "plus",
+        workspaceId: "org-shared",
+      }),
+    );
+    await runCli(["add", "wdw-plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-beta-5678",
+        email: "same@example.com",
+        planType: "team",
+        workspaceId: "org-shared",
+      }),
+    );
+    await runCli(["add", "wdw-busz"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-alpha-1234",
+        email: "same@example.com",
+        planType: "plus",
+        workspaceId: "org-shared",
+      }),
+    );
+
+    assert.equal(await runCli(["list"], h.env, h.stdout, h.stderr), 0);
+    const output = h.stdout.read();
+    assert.match(output, /wdw-plus  plan=plus  account=acct-alp  email=same@example\.com  workspace=org-shared \[current\]/);
+    assert.match(output, /wdw-busz  plan=team  account=acct-bet  email=same@example\.com  workspace=org-shared/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("use backs up current auth and replaces it with the chosen profile", async () => {
+  const h = createHarness();
+  try {
+    const plusAuth = createAuth({
+      accountId: "acct-plus",
+      email: "plus@example.com",
+      planType: "plus",
+      workspaceId: "org-plus",
+    });
+    const businessAuth = createAuth({
+      accountId: "acct-business",
+      email: "biz@example.com",
+      planType: "business",
+      workspaceId: "org-biz",
+    });
+
+    writeAuth(h.authPath, plusAuth);
+    await runCli(["add", "plus"], h.env, h.stdout, h.stderr);
+
+    writeAuth(h.authPath, businessAuth);
+    await runCli(["add", "business"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    assert.equal(await runCli(["use", "plus"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /Switched to profile 'plus'/);
+
+    const current = JSON.parse(readFileSync(h.authPath, "utf8"));
+    assert.equal(current.tokens.account_id, "acct-plus");
+
+    const backups = readdirSync(path.join(h.switchHome, "backups"));
+    assert.equal(backups.length, 1);
+
+    const state = JSON.parse(readFileSync(path.join(h.switchHome, "state.json"), "utf8"));
+    assert.equal(state.lastUsedName, "plus");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("use restores a profile even when current auth is missing", async () => {
+  const h = createHarness();
+  try {
+    const plusAuth = createAuth({
+      accountId: "acct-plus",
+      email: "plus@example.com",
+      planType: "plus",
+      workspaceId: "org-plus",
+    });
+
+    writeAuth(h.authPath, plusAuth);
+    await runCli(["add", "plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    rmSync(h.authPath, { force: true });
+
+    assert.equal(await runCli(["use", "plus"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /Switched to profile 'plus'/);
+    assert.match(h.stdout.read(), /backup: -/);
+
+    const current = JSON.parse(readFileSync(h.authPath, "utf8"));
+    assert.equal(current.tokens.account_id, "acct-plus");
+
+    const backups = readdirSync(path.join(h.switchHome, "backups"));
+    assert.equal(backups.length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("returns exit code 3 when current auth is missing", async () => {
+  const h = createHarness();
+  try {
+    assert.equal(await runCli(["current"], h.env, h.stdout, h.stderr), 3);
+    assert.match(h.stderr.read(), /Current auth file is unavailable/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("returns exit code 2 when target profile does not exist", async () => {
+  const h = createHarness();
+  try {
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-plus",
+        email: "plus@example.com",
+        planType: "plus",
+        workspaceId: "org-plus",
+      }),
+    );
+
+    assert.equal(await runCli(["use", "missing"], h.env, h.stdout, h.stderr), 2);
+    assert.match(h.stderr.read(), /Profile not found: missing/);
+  } finally {
+    h.cleanup();
+  }
+});

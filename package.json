@@ -1,0 +1,15 @@
+{
+  "name": "codex-switch",
+  "version": "0.1.0",
+  "description": "Switch between saved Codex ChatGPT auth snapshots.",
+  "type": "module",
+  "bin": {
+    "codex-switch": "./bin/codex-switch.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
