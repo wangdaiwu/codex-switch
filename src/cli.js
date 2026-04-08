@@ -86,7 +86,7 @@ function resolveHome(env) {
 function getPaths(env) {
   const home = resolveHome(env);
   const codexHome = env.CODEX_HOME || path.join(home, ".codex");
-  const switchHome = env.CODEX_SWITCH_HOME || path.join(home, ".codex-switch");
+  const switchHome = env.CODEX_SWITCH_HOME || path.join(process.cwd(), ".codex-profiles");
   return {
     home,
     codexHome,

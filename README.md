@@ -1,7 +1,7 @@
 # codex-switch
 
 `codex-switch` 用于保存和恢复 Codex ChatGPT 身份验证状态的命名快照。
-它基于位于 `~/.codex/auth.json` 的本地备用身份验证文件构建。每个保存的配置文件都会在 `~/.codex-switch/` 目录下存储该文件的完整副本以及一个简短的元数据记录。
+它基于位于 `~/.codex/auth.json` 的本地备用身份验证文件构建。当前工作目录下会有一个 `.codex-profiles/` 目录，用来存放保存下来的快照；这个目录应加入 Git 忽略列表，不要提交。
 
 ## 运行方式
 
@@ -45,10 +45,10 @@ codex-switch current
 
 ## 存储
 
-- `~/.codex-switch/profiles/<name>/auth.json`
-- `~/.codex-switch/profiles/<name>/meta.json`
-- `~/.codex-switch/backups/<timestamp>.auth.json`
-- `~/.codex-switch/state.json`
+- `./.codex-profiles/profiles/<name>/auth.json`
+- `./.codex-profiles/profiles/<name>/meta.json`
+- `./.codex-profiles/backups/<timestamp>.auth.json`
+- `./.codex-profiles/state.json`
 
 ## 典型流程
 
@@ -64,4 +64,5 @@ codex-switch current
 - 此工具不会调用网络。
 - 它不会尝试修改 `config.toml` 中的隐藏工作区设置。
 - 它不会打印原始令牌，但保存的 `auth.json` 快照包含敏感信息，应像对待凭据一样谨慎处理。
+- 当前实际生效的 Codex 登录文件仍然是 `~/.codex/auth.json`，仓库内保存的是切换用的快照副本。
 - 可以使用 `CODEX_HOME` 和 `CODEX_SWITCH_HOME` 来覆盖默认存储位置。
