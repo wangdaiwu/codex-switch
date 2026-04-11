@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { runCli } from "../src/cli.js";
+import { getDefaultSwitchHome, runCli } from "../src/cli.js";
 
 function createHarness() {
   const root = mkdtempSync(path.join(tmpdir(), "codex-switch-"));
   const home = path.join(root, "home");
   const codexHome = path.join(home, ".codex");
-  const switchHome = path.join(home, ".codex-switch");
+  const switchHome = path.join(home, ".codex-profiles");
   mkdirSync(codexHome, { recursive: true });
 
   const env = {
@@ -93,6 +94,11 @@ function createAuth({ accountId, email, planType, workspaceId }) {
 function writeAuth(authPath, auth) {
   writeFileSync(authPath, `${JSON.stringify(auth, null, 2)}\n`, "utf8");
 }
+
+test("default snapshot path follows the executable project directory", () => {
+  const fakeModuleUrl = pathToFileURL("/tmp/example-project/src/cli.js").href;
+  assert.equal(getDefaultSwitchHome(fakeModuleUrl), "/tmp/example-project/.codex-profiles");
+});
 
 test("add saves current auth as a profile and current resolves it", async () => {
   const h = createHarness();

@@ -1,7 +1,7 @@
 # codex-switch
 
 `codex-switch` 用于保存和恢复 Codex ChatGPT 身份验证状态的命名快照。
-它基于位于 `~/.codex/auth.json` 的本地备用身份验证文件构建。当前工作目录下会有一个 `.codex-profiles/` 目录，用来存放保存下来的快照；这个目录应加入 Git 忽略列表，不要提交。
+它基于位于 `~/.codex/auth.json` 的本地备用身份验证文件构建。默认会在这个工具所在项目目录下创建一个 `.codex-profiles/` 目录，用来存放保存下来的快照；这个目录应加入 Git 忽略列表，不要提交。
 
 ## 运行方式
 

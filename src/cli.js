@@ -4,6 +4,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  realpathSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -11,12 +12,14 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 1;
 const EXIT_PROFILE_NOT_FOUND = 2;
 const EXIT_AUTH_UNAVAILABLE = 3;
 const AUTH_FILE_MODE = 0o600;
+const DEFAULT_SWITCH_HOME = getDefaultSwitchHome();
 
 export async function runCli(args, env = process.env, stdout = process.stdout, stderr = process.stderr) {
   try {
@@ -83,10 +86,17 @@ function resolveHome(env) {
   return env.HOME || homedir();
 }
 
+export function getDefaultSwitchHome(moduleUrl = import.meta.url) {
+  const filePath = fileURLToPath(moduleUrl);
+  const modulePath = existsSync(filePath) ? realpathSync(filePath) : filePath;
+  const projectRoot = path.dirname(path.dirname(modulePath));
+  return path.join(projectRoot, ".codex-profiles");
+}
+
 function getPaths(env) {
   const home = resolveHome(env);
   const codexHome = env.CODEX_HOME || path.join(home, ".codex");
-  const switchHome = env.CODEX_SWITCH_HOME || path.join(process.cwd(), ".codex-profiles");
+  const switchHome = env.CODEX_SWITCH_HOME || DEFAULT_SWITCH_HOME;
   return {
     home,
     codexHome,
