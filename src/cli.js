@@ -1,26 +1,29 @@
-import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  realpathSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { extractMetadata, hashAuth, parseCurrentAuth, readAuthText, tryReadCurrent } from "./auth.js";
+import { ensureBashInit, getShellSuggestions, parseCompletionIndex, renderBashCompletionScript } from "./shell.js";
+import {
+  atomicWriteFile,
+  buildDeleteStatePatch,
+  encodeJson,
+  ensureDir,
+  expectProfileName,
+  getDefaultSwitchHome,
+  getPaths,
+  loadProfile,
+  loadProfiles,
+  normalizeJsonText,
+  writeState,
+} from "./storage.js";
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 1;
 const EXIT_PROFILE_NOT_FOUND = 2;
 const EXIT_AUTH_UNAVAILABLE = 3;
 const AUTH_FILE_MODE = 0o600;
-const DEFAULT_SWITCH_HOME = getDefaultSwitchHome();
+
+export { getDefaultSwitchHome };
 
 export async function runCli(args, env = process.env, stdout = process.stdout, stderr = process.stderr) {
   try {
@@ -44,6 +47,12 @@ export async function runCli(args, env = process.env, stdout = process.stdout, s
         return handleUse(rest, paths, stdout);
       case "current":
         return handleCurrent(paths, stdout);
+      case "completion":
+        return handleCompletion(rest, stdout);
+      case "init":
+        return handleInit(rest, paths, stdout);
+      case "__complete":
+        return handleShellCompletion(rest, paths, env, stdout);
       default:
         stderr.write(`Unknown command: ${command}\n\n`);
         writeUsage(stderr, paths);
@@ -77,6 +86,8 @@ function writeUsage(stream, paths) {
       "  delete <name>  Remove the named profile from local snapshot storage",
       "  use <name>     Backup current auth.json and switch to the named profile",
       "  current        Show a summary of the current auth.json",
+      "  completion bash  Print the Bash completion script",
+      "  init bash      Add Bash completion setup to ~/.bashrc",
       "",
       "Environment:",
       `  CODEX_HOME         Override Codex home (default: ${paths.codexHome})`,
@@ -84,32 +95,6 @@ function writeUsage(stream, paths) {
       "",
     ].join("\n"),
   );
-}
-
-function resolveHome(env) {
-  return env.HOME || homedir();
-}
-
-export function getDefaultSwitchHome(moduleUrl = import.meta.url) {
-  const filePath = fileURLToPath(moduleUrl);
-  const modulePath = existsSync(filePath) ? realpathSync(filePath) : filePath;
-  const projectRoot = path.dirname(path.dirname(modulePath));
-  return path.join(projectRoot, ".codex-profiles");
-}
-
-function getPaths(env) {
-  const home = resolveHome(env);
-  const codexHome = env.CODEX_HOME || path.join(home, ".codex");
-  const switchHome = env.CODEX_SWITCH_HOME || DEFAULT_SWITCH_HOME;
-  return {
-    home,
-    codexHome,
-    switchHome,
-    authPath: path.join(codexHome, "auth.json"),
-    profilesDir: path.join(switchHome, "profiles"),
-    backupsDir: path.join(switchHome, "backups"),
-    statePath: path.join(switchHome, "state.json"),
-  };
 }
 
 function handleAdd(args, paths, stdout) {
@@ -128,8 +113,8 @@ function handleAdd(args, paths, stdout) {
   const meta = extractMetadata(auth, name);
 
   ensureDir(profileDir);
-  writeFileSync(path.join(profileDir, "auth.json"), normalizeJsonText(authText), "utf8");
-  writeFileSync(path.join(profileDir, "meta.json"), encodeJson(meta), "utf8");
+  atomicWriteFile(path.join(profileDir, "auth.json"), normalizeJsonText(authText));
+  atomicWriteFile(path.join(profileDir, "meta.json"), encodeJson(meta));
   writeState(paths, { lastAddedName: name, lastAddedAt: new Date().toISOString() });
 
   stdout.write(
@@ -254,228 +239,40 @@ function handleCurrent(paths, stdout) {
   return EXIT_OK;
 }
 
-function expectProfileName(name) {
-  if (!name) {
-    throw new Error("Profile name is required.");
+function handleCompletion(args, stdout) {
+  if (args[0] !== "bash" || args.length !== 1) {
+    throw new Error("Usage: codex-switch completion bash");
   }
-  if (!isValidProfileName(name)) {
-    throw new Error("Profile name may only contain letters, numbers, dot, underscore, and dash.");
-  }
-  return name;
+
+  stdout.write(renderBashCompletionScript());
+  return EXIT_OK;
 }
 
-function ensureDir(dirPath) {
-  mkdirSync(dirPath, { recursive: true });
-}
-
-function isValidProfileName(name) {
-  return /^[A-Za-z0-9._-]+$/.test(name);
-}
-
-function readAuthText(paths) {
-  if (!existsSync(paths.authPath)) {
-    throw authUnavailable(`Current auth file is unavailable at ${paths.authPath}`);
-  }
-  return readFileSync(paths.authPath, "utf8");
-}
-
-function parseCurrentAuth(authText, authPath) {
-  let auth;
-  try {
-    auth = JSON.parse(authText);
-  } catch {
-    throw authUnavailable(`Current auth file is invalid JSON at ${authPath}`);
+function handleInit(args, paths, stdout) {
+  if (args[0] !== "bash" || args.length !== 1) {
+    throw new Error("Usage: codex-switch init bash");
   }
 
-  validateChatgptAuth(auth, authPath);
-  return auth;
+  const bashrcPath = path.join(paths.home, ".bashrc");
+  const result = ensureBashInit(bashrcPath);
+  stdout.write(
+    [
+      result.changed ? "Initialized Bash integration." : "Bash integration is already configured.",
+      `  bashrc: ${bashrcPath}`,
+      "Open a new Bash shell or run: source ~/.bashrc",
+      "",
+    ].join("\n"),
+  );
+  return EXIT_OK;
 }
 
-function validateChatgptAuth(auth, authPath) {
-  if (auth?.auth_mode !== "chatgpt") {
-    throw authUnavailable(`Current auth file is not ChatGPT auth at ${authPath}`);
+function handleShellCompletion(args, paths, env, stdout) {
+  const completionIndex = parseCompletionIndex(env, args.length);
+  const suggestions = getShellSuggestions(args, completionIndex, paths);
+  if (suggestions.length > 0) {
+    stdout.write(`${suggestions.join("\n")}\n`);
   }
-  if (!auth?.tokens || typeof auth.tokens !== "object") {
-    throw authUnavailable(`Current auth file is missing tokens at ${authPath}`);
-  }
-}
-
-function authUnavailable(message) {
-  const error = new Error(message);
-  error.code = "AUTH_UNAVAILABLE";
-  return error;
-}
-
-function profileNotFound(name) {
-  const error = new Error(`Profile not found: ${name}`);
-  error.code = "PROFILE_NOT_FOUND";
-  return error;
-}
-
-function loadProfiles(paths) {
-  if (!existsSync(paths.profilesDir)) {
-    return [];
-  }
-
-  return readdirSync(paths.profilesDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => loadProfile(paths, name, { allowInvalid: true }))
-    .filter(Boolean);
-}
-
-function loadProfile(paths, name, options = {}) {
-  const profileDir = path.join(paths.profilesDir, name);
-  const authPath = path.join(profileDir, "auth.json");
-  const metaPath = path.join(profileDir, "meta.json");
-
-  if (!existsSync(profileDir) || !existsSync(authPath) || !existsSync(metaPath)) {
-    if (options.allowInvalid) {
-      return null;
-    }
-    throw profileNotFound(name);
-  }
-
-  try {
-    const authText = readFileSync(authPath, "utf8");
-    const meta = JSON.parse(readFileSync(metaPath, "utf8"));
-    return { name, authText, meta };
-  } catch {
-    if (options.allowInvalid) {
-      return {
-        name,
-        authText: "",
-        meta: { name, invalid: true, authHash: null, email: null, planType: null, workspaceId: null },
-      };
-    }
-    throw new Error(`Profile is invalid: ${name}`);
-  }
-}
-
-function tryReadCurrent(paths) {
-  try {
-    const authText = readAuthText(paths);
-    return { auth: parseCurrentAuth(authText, paths.authPath), authText };
-  } catch {
-    return null;
-  }
-}
-
-function readState(paths) {
-  if (!existsSync(paths.statePath)) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(readFileSync(paths.statePath, "utf8"));
-  } catch {
-    return {};
-  }
-}
-
-function writeState(paths, patch) {
-  ensureDir(paths.switchHome);
-  const nextState = {
-    ...readState(paths),
-    ...patch,
-    updatedAt: new Date().toISOString(),
-  };
-  atomicWriteFile(paths.statePath, encodeJson(nextState));
-}
-
-function buildDeleteStatePatch(paths, profile, name) {
-  const state = readState(paths);
-  const patch = {};
-
-  if (state.lastAddedName === name) {
-    patch.lastAddedName = undefined;
-  }
-  if (state.lastUsedName === name) {
-    patch.lastUsedName = undefined;
-  }
-  if (state.lastUsedAuthHash === profile.meta.authHash) {
-    patch.lastUsedAuthHash = undefined;
-  }
-
-  return patch;
-}
-
-function encodeJson(value) {
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-function normalizeJsonText(text) {
-  return `${JSON.stringify(JSON.parse(text), null, 2)}\n`;
-}
-
-function atomicWriteFile(filePath, content, mode = null) {
-  const dirPath = path.dirname(filePath);
-  ensureDir(dirPath);
-  const tmpPath = path.join(dirPath, `.tmp-${path.basename(filePath)}-${process.pid}-${Date.now()}`);
-  writeFileSync(tmpPath, content, "utf8");
-  if (mode !== null) {
-    chmodSync(tmpPath, mode);
-  }
-  renameSync(tmpPath, filePath);
-  if (mode !== null) {
-    chmodSync(filePath, mode);
-  }
-}
-
-function decodeJwtPart(token, partIndex) {
-  if (typeof token !== "string") {
-    return null;
-  }
-
-  const parts = token.split(".");
-  if (parts.length < 2 || !parts[partIndex]) {
-    return null;
-  }
-
-  const base64 = parts[partIndex].replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-
-  try {
-    return JSON.parse(Buffer.from(padded, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function firstDefined(...values) {
-  for (const value of values) {
-    if (value !== undefined && value !== null && value !== "") {
-      return value;
-    }
-  }
-  return null;
-}
-
-function extractMetadata(auth, name = null) {
-  const idPayload = decodeJwtPart(auth?.tokens?.id_token, 1) || {};
-  const accessPayload = decodeJwtPart(auth?.tokens?.access_token, 1) || {};
-  const idAuth = idPayload["https://api.openai.com/auth"] || {};
-  const accessAuth = accessPayload["https://api.openai.com/auth"] || {};
-  const profilePayload = accessPayload["https://api.openai.com/profile"] || {};
-  const organizations = Array.isArray(idAuth.organizations) ? idAuth.organizations : [];
-  const defaultOrg = organizations.find((item) => item?.is_default) || organizations[0] || null;
-
-  return {
-    schemaVersion: 1,
-    name,
-    createdAt: new Date().toISOString(),
-    authMode: auth?.auth_mode ?? null,
-    accountId: firstDefined(auth?.tokens?.account_id, idAuth.chatgpt_account_id, accessAuth.chatgpt_account_id),
-    email: firstDefined(idPayload.email, profilePayload.email),
-    planType: firstDefined(idAuth.chatgpt_plan_type, accessAuth.chatgpt_plan_type),
-    workspaceId: firstDefined(accessAuth.workspace_id, idAuth.workspace_id, defaultOrg?.id),
-    authHash: hashAuth(auth),
-  };
-}
-
-function hashAuth(auth) {
-  return createHash("sha256").update(JSON.stringify(auth)).digest("hex");
+  return EXIT_OK;
 }
 
 function formatNullable(value) {

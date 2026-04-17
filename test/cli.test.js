@@ -224,6 +224,89 @@ test("list shows a short account id so similar profiles are distinguishable", as
   }
 });
 
+test("completion bash prints a registration script", async () => {
+  const h = createHarness();
+  try {
+    assert.equal(await runCli(["completion", "bash"], h.env, h.stdout, h.stderr), 0);
+    const output = h.stdout.read();
+    assert.match(output, /_codex_switch_completion\(\)/);
+    assert.match(output, /complete -o default -o nosort -F _codex_switch_completion codex-switch/);
+    assert.match(output, /codex-switch __complete/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("init bash appends a completion hook to .bashrc", async () => {
+  const h = createHarness();
+  try {
+    const bashrcPath = path.join(h.env.HOME, ".bashrc");
+
+    assert.equal(await runCli(["init", "bash"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /Initialized Bash integration/);
+
+    const bashrc = readFileSync(bashrcPath, "utf8");
+    assert.match(bashrc, /# >>> codex-switch >>>/);
+    assert.match(bashrc, /source <\(codex-switch completion bash\)/);
+    assert.match(bashrc, /# <<< codex-switch <<</);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("init bash is idempotent when the hook already exists", async () => {
+  const h = createHarness();
+  try {
+    const bashrcPath = path.join(h.env.HOME, ".bashrc");
+
+    assert.equal(await runCli(["init", "bash"], h.env, h.stdout, h.stderr), 0);
+    const first = readFileSync(bashrcPath, "utf8");
+
+    h.stdout.reset();
+    assert.equal(await runCli(["init", "bash"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /already configured/);
+
+    const second = readFileSync(bashrcPath, "utf8");
+    assert.equal(second, first);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("shell completion suggests commands and saved profile names", async () => {
+  const h = createHarness();
+  try {
+    writeAuth(
+      h.authPath,
+      createAuth({
+        accountId: "acct-plus",
+        email: "plus@example.com",
+        planType: "plus",
+        workspaceId: "org-plus",
+      }),
+    );
+    await runCli(["add", "lesy-plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    const commandEnv = {
+      ...h.env,
+      CODEX_SWITCH_COMPLETE_CWORD: "0",
+    };
+    assert.equal(await runCli(["__complete", "cu"], commandEnv, h.stdout, h.stderr), 0);
+    assert.equal(h.stdout.read(), "current\n");
+
+    h.stdout.reset();
+    const profileEnv = {
+      ...h.env,
+      CODEX_SWITCH_COMPLETE_CWORD: "1",
+    };
+    assert.equal(await runCli(["__complete", "use", "les"], profileEnv, h.stdout, h.stderr), 0);
+    assert.equal(h.stdout.read(), "lesy-plus\n");
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("use backs up current auth and replaces it with the chosen profile", async () => {
   const h = createHarness();
   try {

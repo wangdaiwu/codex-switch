@@ -3,8 +3,6 @@
 `codex-switch` 用于保存和恢复 Codex ChatGPT 身份验证状态的命名快照。
 它基于位于 `~/.codex/auth.json` 的本地备用身份验证文件构建。默认会在这个工具所在项目目录下创建一个 `.codex-profiles/` 目录，用来存放保存下来的快照；这个目录应加入 Git 忽略列表，不要提交。
 
-> 重要：Windows 和 WSL 的登录状态快照不通用。请在各自环境中分别保存 profile，不要混用。
-
 ## 运行方式
 
 如果你还没有把这个工具安装为全局命令，就在仓库目录里直接运行：
@@ -31,6 +29,21 @@ codex-switch add plus
 codex-switch list
 codex-switch current
 codex-switch use plus
+codex-switch delete plus
+```
+
+## 首次初始化
+
+如果你已经执行过 `npm link`，推荐再执行一次下面这条命令，把 Bash 补全初始化写入 `~/.bashrc`：
+
+```bash
+codex-switch init bash
+```
+
+执行完成后，打开一个新的 Bash shell，或者手动执行：
+
+```bash
+source ~/.bashrc
 ```
 
 ## 命令
@@ -41,9 +54,23 @@ codex-switch list
 codex-switch delete <name>
 codex-switch use <name>
 codex-switch current
+codex-switch completion bash
+codex-switch init bash
 ```
 
 如果你还没有执行 `npm link`，把上面的 `codex-switch` 替换成 `node bin/codex-switch.js` 即可。
+
+## Bash 补全
+
+当前只提供 Bash 补全。
+在 Bash 环境里执行下面这条命令后，`codex-switch use <Tab>` 和 `codex-switch delete <Tab>` 可以补全已保存的 profile 名：
+
+```bash
+source <(codex-switch completion bash)
+```
+
+如果想让补全在之后的新 Bash shell 里也自动生效，推荐直接运行 `codex-switch init bash`。
+这适用于 Linux 或 WSL 中的 Bash；当前不提供 Windows `cmd` 或 PowerShell 的补全脚本。
 
 ## 存储
 
