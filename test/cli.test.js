@@ -293,6 +293,48 @@ test("use restores a profile even when current auth is missing", async () => {
   }
 });
 
+test("delete removes a saved profile and clears related state", async () => {
+  const h = createHarness();
+  try {
+    const plusAuth = createAuth({
+      accountId: "acct-plus",
+      email: "plus@example.com",
+      planType: "plus",
+      workspaceId: "org-plus",
+    });
+    const teamAuth = createAuth({
+      accountId: "acct-team",
+      email: "team@example.com",
+      planType: "team",
+      workspaceId: "org-team",
+    });
+
+    writeAuth(h.authPath, plusAuth);
+    await runCli(["add", "plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    writeAuth(h.authPath, teamAuth);
+    await runCli(["add", "team"], h.env, h.stdout, h.stderr);
+    await runCli(["use", "plus"], h.env, h.stdout, h.stderr);
+    h.stdout.reset();
+
+    assert.equal(await runCli(["delete", "plus"], h.env, h.stdout, h.stderr), 0);
+    assert.match(h.stdout.read(), /Deleted profile 'plus'/);
+    assert.equal(readdirSync(path.join(h.switchHome, "profiles")).includes("plus"), false);
+
+    const state = JSON.parse(readFileSync(path.join(h.switchHome, "state.json"), "utf8"));
+    assert.equal("lastUsedName" in state, false);
+    assert.equal("lastUsedAuthHash" in state, false);
+
+    h.stdout.reset();
+    assert.equal(await runCli(["list"], h.env, h.stdout, h.stderr), 0);
+    assert.doesNotMatch(h.stdout.read(), /plus/);
+    assert.match(h.stdout.read(), /team/);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("returns exit code 3 when current auth is missing", async () => {
   const h = createHarness();
   try {
@@ -317,6 +359,10 @@ test("returns exit code 2 when target profile does not exist", async () => {
     );
 
     assert.equal(await runCli(["use", "missing"], h.env, h.stdout, h.stderr), 2);
+    assert.match(h.stderr.read(), /Profile not found: missing/);
+
+    h.stderr.reset();
+    assert.equal(await runCli(["delete", "missing"], h.env, h.stdout, h.stderr), 2);
     assert.match(h.stderr.read(), /Profile not found: missing/);
   } finally {
     h.cleanup();

@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -37,6 +38,8 @@ export async function runCli(args, env = process.env, stdout = process.stdout, s
         return handleAdd(rest, paths, stdout);
       case "list":
         return handleList(paths, stdout);
+      case "delete":
+        return handleDelete(rest, paths, stdout);
       case "use":
         return handleUse(rest, paths, stdout);
       case "current":
@@ -71,6 +74,7 @@ function writeUsage(stream, paths) {
       "Commands:",
       "  add <name>     Save the current Codex auth.json as a named profile",
       "  list           List saved profiles and show which one matches the current auth",
+      "  delete <name>  Remove the named profile from local snapshot storage",
       "  use <name>     Backup current auth.json and switch to the named profile",
       "  current        Show a summary of the current auth.json",
       "",
@@ -165,6 +169,30 @@ function handleList(paths, stdout) {
   });
 
   stdout.write(`${lines.join("\n")}\n`);
+  return EXIT_OK;
+}
+
+function handleDelete(args, paths, stdout) {
+  const name = expectProfileName(args[0]);
+  const profile = loadProfile(paths, name);
+  const profileDir = path.join(paths.profilesDir, name);
+  const current = tryReadCurrent(paths);
+  const currentHash = current ? hashAuth(current.auth) : null;
+  const wasCurrent = profile.meta.authHash != null && profile.meta.authHash === currentHash;
+
+  rmSync(profileDir, { recursive: true, force: true });
+  writeState(paths, buildDeleteStatePatch(paths, profile, name));
+
+  stdout.write(
+    [
+      `Deleted profile '${name}'.`,
+      `  planType: ${formatNullable(profile.meta.planType)}`,
+      `  email: ${formatNullable(profile.meta.email)}`,
+      `  matchedCurrent: ${wasCurrent ? "yes" : "no"}`,
+      "",
+    ].join("\n"),
+  );
+
   return EXIT_OK;
 }
 
@@ -354,6 +382,23 @@ function writeState(paths, patch) {
     updatedAt: new Date().toISOString(),
   };
   atomicWriteFile(paths.statePath, encodeJson(nextState));
+}
+
+function buildDeleteStatePatch(paths, profile, name) {
+  const state = readState(paths);
+  const patch = {};
+
+  if (state.lastAddedName === name) {
+    patch.lastAddedName = undefined;
+  }
+  if (state.lastUsedName === name) {
+    patch.lastUsedName = undefined;
+  }
+  if (state.lastUsedAuthHash === profile.meta.authHash) {
+    patch.lastUsedAuthHash = undefined;
+  }
+
+  return patch;
 }
 
 function encodeJson(value) {

@@ -38,6 +38,7 @@ codex-switch use plus
 ```bash
 codex-switch add <name>
 codex-switch list
+codex-switch delete <name>
 codex-switch use <name>
 codex-switch current
 ```
@@ -56,7 +57,8 @@ codex-switch current
 1. 使用要捕获的帐户状态登录 Codex。
 2. 运行 `codex-switch add plus` 或其他名称。
 3. 切换到其他席位或套餐后，重复上述步骤，例如 `codex-switch add business`。
-4. 切换回原席位或套餐时，使用 `codex-switch use plus` 或 `codex-switch use business`。
+4. 不再需要某个快照时，使用 `codex-switch delete business` 删除本地保存的 profile。
+5. 切换回原席位或套餐时，使用 `codex-switch use plus` 或 `codex-switch use business`。
 
 使用后，请打开一个新的 Codex 会话，以便正确加载新的身份验证快照。
 
