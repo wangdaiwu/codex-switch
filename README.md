@@ -54,7 +54,6 @@ codex-switch list
 codex-switch delete <name>
 codex-switch use <name>
 codex-switch current
-codex-switch completion bash
 codex-switch init bash
 ```
 
@@ -63,13 +62,7 @@ codex-switch init bash
 ## Bash 补全
 
 当前只提供 Bash 补全。
-在 Bash 环境里执行下面这条命令后，`codex-switch use <Tab>` 和 `codex-switch delete <Tab>` 可以补全已保存的 profile 名：
-
-```bash
-source <(codex-switch completion bash)
-```
-
-如果想让补全在之后的新 Bash shell 里也自动生效，推荐直接运行 `codex-switch init bash`。
+运行 `codex-switch init bash` 后，`codex-switch use <Tab>` 和 `codex-switch delete <Tab>` 可以补全已保存的 profile 名。
 这适用于 Linux 或 WSL 中的 Bash；当前不提供 Windows `cmd` 或 PowerShell 的补全脚本。
 
 ## 存储

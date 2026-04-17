@@ -86,7 +86,6 @@ function writeUsage(stream, paths) {
       "  delete <name>  Remove the named profile from local snapshot storage",
       "  use <name>     Backup current auth.json and switch to the named profile",
       "  current        Show a summary of the current auth.json",
-      "  completion bash  Print the Bash completion script",
       "  init bash      Add Bash completion setup to ~/.bashrc",
       "",
       "Environment:",

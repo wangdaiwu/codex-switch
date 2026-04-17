@@ -237,6 +237,18 @@ test("completion bash prints a registration script", async () => {
   }
 });
 
+test("help only documents init for user-facing Bash setup", async () => {
+  const h = createHarness();
+  try {
+    assert.equal(await runCli(["help"], h.env, h.stdout, h.stderr), 0);
+    const output = h.stdout.read();
+    assert.match(output, /init bash/);
+    assert.doesNotMatch(output, /completion bash/);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("init bash appends a completion hook to .bashrc", async () => {
   const h = createHarness();
   try {

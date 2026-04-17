@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { atomicWriteFile, loadProfiles } from "./storage.js";
 
-export const COMMANDS = ["add", "list", "delete", "use", "current", "completion", "init"];
+export const COMMANDS = ["add", "list", "delete", "use", "current", "init"];
 
 const BASH_INIT_START = "# >>> codex-switch >>>";
 const BASH_INIT_END = "# <<< codex-switch <<<";
