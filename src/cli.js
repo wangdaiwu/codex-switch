@@ -118,7 +118,7 @@ function handleAdd(args, paths, stdout) {
 
   stdout.write(
     [
-      `Saved profile '${name}'.`,
+      `💾 Saved profile '${name}'.`,
       `  accountId: ${formatNullable(meta.accountId)}`,
       `  email: ${formatNullable(meta.email)}`,
       `  planType: ${formatNullable(meta.planType)}`,
@@ -133,7 +133,7 @@ function handleAdd(args, paths, stdout) {
 function handleList(paths, stdout) {
   const profiles = loadProfiles(paths);
   if (profiles.length === 0) {
-    stdout.write("No saved profiles.\n");
+    stdout.write("📭 No saved profiles.\n");
     return EXIT_OK;
   }
 
@@ -169,7 +169,7 @@ function handleDelete(args, paths, stdout) {
 
   stdout.write(
     [
-      `Deleted profile '${name}'.`,
+      `🗑️ Deleted profile '${name}'.`,
       `  planType: ${formatNullable(profile.meta.planType)}`,
       `  email: ${formatNullable(profile.meta.email)}`,
       `  matchedCurrent: ${wasCurrent ? "yes" : "no"}`,
@@ -204,7 +204,7 @@ function handleUse(args, paths, stdout) {
 
   stdout.write(
     [
-      `Switched to profile '${name}'.`,
+      `🔄 Switched to profile '${name}'.`,
       `  backup: ${backupPath ?? "-"}`,
       `  planType: ${formatNullable(profile.meta.planType)}`,
       `  email: ${formatNullable(profile.meta.email)}`,
@@ -225,7 +225,7 @@ function handleCurrent(paths, stdout) {
 
   stdout.write(
     [
-      "Current Codex auth:",
+      "🔐 Current Codex auth:",
       `  accountId: ${formatNullable(meta.accountId)}`,
       `  email: ${formatNullable(meta.email)}`,
       `  planType: ${formatNullable(meta.planType)}`,
@@ -256,7 +256,7 @@ function handleInit(args, paths, stdout) {
   const result = ensureBashInit(bashrcPath);
   stdout.write(
     [
-      result.changed ? "Initialized Bash integration." : "Bash integration is already configured.",
+      result.changed ? "✨ Initialized Bash integration." : "✨ Bash integration is already configured.",
       `  bashrc: ${bashrcPath}`,
       "Open a new Bash shell or run: source ~/.bashrc",
       "",

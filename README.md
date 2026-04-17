@@ -32,7 +32,7 @@ codex-switch use plus
 codex-switch delete plus
 ```
 
-## 首次初始化
+## 首次初始化 ✨
 
 如果你已经执行过 `npm link`，推荐再执行一次下面这条命令，把 Bash 补全初始化写入 `~/.bashrc`：
 
@@ -59,20 +59,20 @@ codex-switch init bash
 
 如果你还没有执行 `npm link`，把上面的 `codex-switch` 替换成 `node bin/codex-switch.js` 即可。
 
-## Bash 补全
+## Bash 补全 ⌨️
 
 当前只提供 Bash 补全。
 运行 `codex-switch init bash` 后，`codex-switch use <Tab>` 和 `codex-switch delete <Tab>` 可以补全已保存的 profile 名。
 这适用于 Linux 或 WSL 中的 Bash；当前不提供 Windows `cmd` 或 PowerShell 的补全脚本。
 
-## 存储
+## 存储 🗂️
 
 - `./.codex-profiles/profiles/<name>/auth.json`
 - `./.codex-profiles/profiles/<name>/meta.json`
 - `./.codex-profiles/backups/<timestamp>.auth.json`
 - `./.codex-profiles/state.json`
 
-## 典型流程
+## 典型流程 🚦
 
 1. 使用要捕获的帐户状态登录 Codex。
 2. 运行 `codex-switch add plus` 或其他名称。
@@ -82,7 +82,7 @@ codex-switch init bash
 
 使用后，请打开一个新的 Codex 会话，以便正确加载新的身份验证快照。
 
-## 注意事项
+## 注意事项 ⚠️
 
 - 此工具不会调用网络。
 - 它不会尝试修改 `config.toml` 中的隐藏工作区设置。
